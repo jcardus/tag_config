@@ -35,13 +35,10 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
   bool _isSupported = false;
   String _statusMessage = 'Initializing...';
 
-  // Placeholder manufacturer data - customize these values
-  // Company ID: 0xFFFF (reserved for testing)
-  // Payload: example bytes
   static const int manufacturerId = 0x1234;
   final Uint8List manufacturerData = Uint8List.fromList([
-    0x01, 0x02, 0x03, 0x04, // Your custom payload bytes here
-    0x05, 0x06, 0x07, 0x08,
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C,
+    0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14
   ]);
 
   @override
@@ -71,6 +68,7 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
       final advertiseData = AdvertiseData(
         manufacturerId: manufacturerId,
         manufacturerData: manufacturerData,
+        includeDeviceName: true,
       );
 
       final advertiseSettings = AdvertiseSettings(
