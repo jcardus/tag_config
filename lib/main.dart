@@ -33,18 +33,29 @@ class BleAdvertiserPage extends StatefulWidget {
 class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
   bool _isAdvertising = false;
   String _statusMessage = 'Initializing...';
-  bool _useData1 = true;
+  int _currentIndex = 0;
   Timer? _alternateTimer;
+  Timer? _elapsedTimer;
+  int _elapsedSeconds = 0;
 
-  static const int manufacturerId = 0x12fa;
-  final Uint8List manufacturerData1 = Uint8List.fromList([
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
-  ]);
-  final Uint8List manufacturerData2 = Uint8List.fromList([
-    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
-    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
-  ]);
+  static const List<int> manufacturerIds = [0xfff1, 0xfff2, 0xfff3];
+  late final List<Uint8List> manufacturerDataList = [
+    Uint8List.fromList([
+      0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+      0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
+    ]),
+    Uint8List.fromList([
+      0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+      0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
+    ]),
+    Uint8List.fromList([
+      0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+      0x08, 0x09, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19
+    ]),
+  ];
+
+  int get _currentManufacturerId => manufacturerIds[_currentIndex];
+  Uint8List get _currentData => manufacturerDataList[_currentIndex];
 
   @override
   void initState() {
@@ -55,7 +66,19 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
   @override
   void dispose() {
     _alternateTimer?.cancel();
+    _elapsedTimer?.cancel();
     super.dispose();
+  }
+
+  void _startElapsedTimer() {
+    _elapsedSeconds = 0;
+    _elapsedTimer?.cancel();
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      setState(() {
+        _elapsedSeconds++;
+        _statusMessage = 'Advertising data ${_currentIndex + 1} (${_elapsedSeconds}s)';
+      });
+    });
   }
 
   Future<void> _initBle() async {
@@ -72,13 +95,11 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
     });
   }
 
-  Uint8List get _currentData => _useData1 ? manufacturerData1 : manufacturerData2;
-
   Future<void> _startAdvertisingWithCurrentData() async {
     await BlePeripheral.startAdvertising(
       services: [],
       manufacturerData: ManufacturerData(
-        manufacturerId: manufacturerId,
+        manufacturerId: _currentManufacturerId,
         data: _currentData,
       ),
     );
@@ -86,18 +107,17 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
 
   Future<void> _switchData() async {
     await BlePeripheral.stopAdvertising();
-    await Future.delayed(const Duration(milliseconds: 100));
-    setState(() {
-      _useData1 = !_useData1;
-      _statusMessage = 'Advertising data ${_useData1 ? '1' : '2'}...';
-    });
+    _currentIndex = (_currentIndex + 1) % manufacturerIds.length;
     await _startAdvertisingWithCurrentData();
+    _startElapsedTimer();
   }
 
   Future<void> _toggleAdvertising() async {
     if (_isAdvertising) {
       _alternateTimer?.cancel();
       _alternateTimer = null;
+      _elapsedTimer?.cancel();
+      _elapsedTimer = null;
       await BlePeripheral.stopAdvertising();
       setState(() {
         _isAdvertising = false;
@@ -105,12 +125,12 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
       });
     } else {
       try {
-        _useData1 = true;
+        _currentIndex = 0;
         await _startAdvertisingWithCurrentData();
-        _alternateTimer = Timer.periodic(const Duration(seconds: 20), (_) => _switchData());
+        _alternateTimer = Timer.periodic(const Duration(seconds: 3), (_) => _switchData());
+        _startElapsedTimer();
         setState(() {
           _isAdvertising = true;
-          _statusMessage = 'Advertising data 1...';
         });
       } catch (e) {
         setState(() {
@@ -156,7 +176,7 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
-                    Text('Company ID: 0x${manufacturerId.toRadixString(16).toUpperCase()}'),
+                    Text('Company ID: 0x${_currentManufacturerId.toRadixString(16).toUpperCase()}'),
                     const SizedBox(height: 4),
                     Text('Payload: ${_formatBytes(_currentData)}'),
                   ],
@@ -179,6 +199,6 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
   }
 
   String _formatBytes(Uint8List bytes) {
-    return bytes.map((b) => '0x${b.toRadixString(16).padLeft(2, '0').toUpperCase()}').join(' ');
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join('');
   }
 }
