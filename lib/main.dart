@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter_ble_peripheral/flutter_ble_peripheral.dart';
+import 'package:ble_peripheral/ble_peripheral.dart';
 
 void main() {
   runApp(const TagConfigApp());
@@ -30,15 +31,19 @@ class BleAdvertiserPage extends StatefulWidget {
 }
 
 class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
-  final FlutterBlePeripheral _blePeripheral = FlutterBlePeripheral();
   bool _isAdvertising = false;
-  bool _isSupported = false;
   String _statusMessage = 'Initializing...';
+  bool _useData1 = true;
+  Timer? _alternateTimer;
 
-  static const int manufacturerId = 0x1234;
-  final Uint8List manufacturerData = Uint8List.fromList([
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C,
-    0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14
+  static const int manufacturerId = 0x12fa;
+  final Uint8List manufacturerData1 = Uint8List.fromList([
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+  ]);
+  final Uint8List manufacturerData2 = Uint8List.fromList([
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
   ]);
 
   @override
@@ -47,45 +52,65 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
     _initBle();
   }
 
+  @override
+  void dispose() {
+    _alternateTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _initBle() async {
-    final supported = await _blePeripheral.isSupported;
-    setState(() {
-      _isSupported = supported;
-      _statusMessage = supported
-          ? 'Ready to advertise'
-          : 'BLE peripheral not supported';
+    await BlePeripheral.initialize();
+    BlePeripheral.setAdvertisingStatusUpdateCallback((bool advertising, String? error) {
+      if (error != null) {
+        setState(() {
+          _statusMessage = 'Error: $error';
+        });
+      }
     });
+    setState(() {
+      _statusMessage = 'Ready to advertise';
+    });
+  }
+
+  Uint8List get _currentData => _useData1 ? manufacturerData1 : manufacturerData2;
+
+  Future<void> _startAdvertisingWithCurrentData() async {
+    await BlePeripheral.startAdvertising(
+      services: [],
+      manufacturerData: ManufacturerData(
+        manufacturerId: manufacturerId,
+        data: _currentData,
+      ),
+    );
+  }
+
+  Future<void> _switchData() async {
+    await BlePeripheral.stopAdvertising();
+    await Future.delayed(const Duration(milliseconds: 100));
+    setState(() {
+      _useData1 = !_useData1;
+      _statusMessage = 'Advertising data ${_useData1 ? '1' : '2'}...';
+    });
+    await _startAdvertisingWithCurrentData();
   }
 
   Future<void> _toggleAdvertising() async {
     if (_isAdvertising) {
-      await _blePeripheral.stop();
+      _alternateTimer?.cancel();
+      _alternateTimer = null;
+      await BlePeripheral.stopAdvertising();
       setState(() {
         _isAdvertising = false;
         _statusMessage = 'Stopped';
       });
     } else {
-      final advertiseData = AdvertiseData(
-        manufacturerId: manufacturerId,
-        manufacturerData: manufacturerData,
-        includeDeviceName: true,
-      );
-
-      final advertiseSettings = AdvertiseSettings(
-        advertiseMode: AdvertiseMode.advertiseModeBalanced,
-        txPowerLevel: AdvertiseTxPower.advertiseTxPowerMedium,
-        connectable: false,
-        timeout: 0,
-      );
-
       try {
-        await _blePeripheral.start(
-          advertiseData: advertiseData,
-          advertiseSettings: advertiseSettings,
-        );
+        _useData1 = true;
+        await _startAdvertisingWithCurrentData();
+        _alternateTimer = Timer.periodic(const Duration(seconds: 20), (_) => _switchData());
         setState(() {
           _isAdvertising = true;
-          _statusMessage = 'Advertising...';
+          _statusMessage = 'Advertising data 1...';
         });
       } catch (e) {
         setState(() {
@@ -133,14 +158,14 @@ class _BleAdvertiserPageState extends State<BleAdvertiserPage> {
                     const SizedBox(height: 8),
                     Text('Company ID: 0x${manufacturerId.toRadixString(16).toUpperCase()}'),
                     const SizedBox(height: 4),
-                    Text('Payload: ${_formatBytes(manufacturerData)}'),
+                    Text('Payload: ${_formatBytes(_currentData)}'),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 32),
             ElevatedButton.icon(
-              onPressed: _isSupported ? _toggleAdvertising : null,
+              onPressed: _toggleAdvertising,
               icon: Icon(_isAdvertising ? Icons.stop : Icons.play_arrow),
               label: Text(_isAdvertising ? 'Stop Advertising' : 'Start Advertising'),
               style: ElevatedButton.styleFrom(
