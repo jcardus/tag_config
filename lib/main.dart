@@ -134,8 +134,10 @@ class _BleScannerPageState extends State<BleScannerPage> {
     }
   }
 
-  static const String _serviceUuid1 = '12341234-1234-5678-1234-56789abcdef0';
-  static const String _serviceUuid2 = '12341236-1234-5678-1234-56789abcdef0';
+  // Service and characteristic UUIDs (must match nRF52 firmware)
+  static const String _serviceUuid = '12341234-1234-5678-1234-56789abcdef0';
+  static const String _appleCharUuid = '12341235-1234-5678-1234-56789abcdef0';
+  static const String _googleCharUuid = '12341236-1234-5678-1234-56789abcdef0';
 
   Future<void> _connect() async {
     if (_device == null) return;
@@ -147,7 +149,7 @@ class _BleScannerPageState extends State<BleScannerPage> {
     try {
       await _device!.connect(
         timeout: const Duration(seconds: 30),
-        mtu: null,  // Don't request MTU automatically
+        mtu: null,
       );
 
       setState(() {
@@ -156,59 +158,52 @@ class _BleScannerPageState extends State<BleScannerPage> {
 
       List<BluetoothService> services = await _device!.discoverServices();
 
-      // Find both services
-      BluetoothService? service1;
-      BluetoothService? service2;
-      for (var service in services) {
-        String uuid = service.uuid.toString().toLowerCase();
-        if (uuid == _serviceUuid1) service1 = service;
-        if (uuid == _serviceUuid2) service2 = service;
+      // Find our service
+      BluetoothService? service;
+      for (var s in services) {
+        if (s.uuid.toString().toLowerCase() == _serviceUuid) {
+          service = s;
+          break;
+        }
       }
 
-      if (service1 == null || service2 == null) {
+      if (service == null) {
         setState(() {
-          _statusMessage = 'Services not found';
+          _statusMessage = 'Service not found';
         });
         await _device!.disconnect();
         return;
       }
 
-      // Find writable characteristics
-      BluetoothCharacteristic? writeChar1;
-      BluetoothCharacteristic? writeChar2;
-      for (var char in service1.characteristics) {
-        if (char.properties.write || char.properties.writeWithoutResponse) {
-          writeChar1 = char;
-          break;
-        }
-      }
-      for (var char in service2.characteristics) {
-        if (char.properties.write || char.properties.writeWithoutResponse) {
-          writeChar2 = char;
-          break;
-        }
+      // Find characteristics by UUID
+      BluetoothCharacteristic? appleChar;
+      BluetoothCharacteristic? googleChar;
+      for (var char in service.characteristics) {
+        String uuid = char.uuid.toString().toLowerCase();
+        if (uuid == _appleCharUuid) appleChar = char;
+        if (uuid == _googleCharUuid) googleChar = char;
       }
 
-      if (writeChar1 == null || writeChar2 == null) {
+      if (appleChar == null || googleChar == null) {
         setState(() {
-          _statusMessage = 'Writable characteristics not found';
+          _statusMessage = 'Characteristics not found';
         });
         await _device!.disconnect();
         return;
       }
 
-      // Write 28 bytes to service1 in 2 chunks (max 20 bytes per write)
-      List<int> data1 = List.generate(28, (i) => i + 1); // 1, 2, 3, ... 28
-      await writeChar1.write(data1.sublist(0, 20));
-      await writeChar1.write(data1.sublist(20, 28));
+      // Write apple_key: 28 bytes in 2 chunks (20 + 8)
+      List<int> appleKey = List.generate(28, (i) => i + 1);
+      await appleChar.write(appleKey.sublist(0, 20), withoutResponse: true);
+      await appleChar.write(appleKey.sublist(20, 28), withoutResponse: true);
 
-      // Write 20 bytes to service2
-      List<int> data2 = List.generate(20, (i) => i + 1); // 1, 2, 3, ... 20
-      await writeChar2.write(data2);
+      // Write google_key: 20 bytes
+      List<int> googleKey = List.generate(20, (i) => i + 1);
+      await googleChar.write(googleKey, withoutResponse: true);
 
       setState(() {
         _isConnected = true;
-        _statusMessage = 'Connected & data written!';
+        _statusMessage = 'Connected & keys written!';
       });
     } catch (e) {
       setState(() {
