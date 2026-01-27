@@ -134,7 +134,8 @@ class _BleScannerPageState extends State<BleScannerPage> {
     }
   }
 
-  static const String _serviceUuid = '12341234-1234-5678-1234-56789abcdef0';
+  static const String _serviceUuid1 = '12341234-1234-5678-1234-56789abcdef0';
+  static const String _serviceUuid2 = '12341236-1234-5678-1234-56789abcdef0';
 
   Future<void> _connect() async {
     if (_device == null) return;
@@ -154,48 +155,56 @@ class _BleScannerPageState extends State<BleScannerPage> {
       });
 
       List<BluetoothService> services = await _device!.discoverServices();
-      print('Found ${services.length} services:');
-      for (var s in services) {
-        print('  Service: ${s.uuid}');
-      }
-      BluetoothService? targetService;
 
+      // Find both services
+      BluetoothService? service1;
+      BluetoothService? service2;
       for (var service in services) {
-        if (service.uuid.toString().toLowerCase() == _serviceUuid) {
-          targetService = service;
-          break;
-        }
+        String uuid = service.uuid.toString().toLowerCase();
+        if (uuid == _serviceUuid1) service1 = service;
+        if (uuid == _serviceUuid2) service2 = service;
       }
 
-      if (targetService == null) {
+      if (service1 == null || service2 == null) {
         setState(() {
-          _statusMessage = 'Service not found';
+          _statusMessage = 'Services not found';
         });
         await _device!.disconnect();
         return;
       }
 
-      // Find writable characteristic
-      BluetoothCharacteristic? writeChar;
-      for (var char in targetService.characteristics) {
+      // Find writable characteristics
+      BluetoothCharacteristic? writeChar1;
+      BluetoothCharacteristic? writeChar2;
+      for (var char in service1.characteristics) {
         if (char.properties.write || char.properties.writeWithoutResponse) {
-          writeChar = char;
+          writeChar1 = char;
+          break;
+        }
+      }
+      for (var char in service2.characteristics) {
+        if (char.properties.write || char.properties.writeWithoutResponse) {
+          writeChar2 = char;
           break;
         }
       }
 
-      if (writeChar == null) {
+      if (writeChar1 == null || writeChar2 == null) {
         setState(() {
-          _statusMessage = 'No writable characteristic found';
+          _statusMessage = 'Writable characteristics not found';
         });
         await _device!.disconnect();
         return;
       }
 
-      // Write 28 bytes in 2 chunks (max 20 bytes per write)
-      List<int> data = List.filled(28, 0x00); // TODO: Replace with actual data
-      await writeChar.write(data.sublist(0, 20));
-      await writeChar.write(data.sublist(20, 28));
+      // Write 28 bytes to service1 in 2 chunks (max 20 bytes per write)
+      List<int> data1 = List.generate(28, (i) => i + 1); // 1, 2, 3, ... 28
+      await writeChar1.write(data1.sublist(0, 20));
+      await writeChar1.write(data1.sublist(20, 28));
+
+      // Write 20 bytes to service2
+      List<int> data2 = List.generate(20, (i) => i + 1); // 1, 2, 3, ... 20
+      await writeChar2.write(data2);
 
       setState(() {
         _isConnected = true;
