@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -88,7 +89,7 @@ class _BleScannerPageState extends State<BleScannerPage> {
       _scanSubscription = FlutterBluePlus.onScanResults.listen((results) {
         for (ScanResult result in results) {
           if (result.device.platformName.toLowerCase() == 'hybrid-t') {
-            // Stop scanning once found
+            // Stop scanning and connect immediately
             _scanSubscription?.cancel();
             FlutterBluePlus.stopScan();
             setState(() {
@@ -96,8 +97,8 @@ class _BleScannerPageState extends State<BleScannerPage> {
               _hybridTagRssi = result.rssi;
               _device = result.device;
               _isScanning = false;
-              _statusMessage = 'Found! Tap to connect.';
             });
+            _connect();
             return;
           }
         }
@@ -124,14 +125,6 @@ class _BleScannerPageState extends State<BleScannerPage> {
       _hybridTagRssi = null;
       _statusMessage = 'Stopped';
     });
-  }
-
-  Future<void> _toggleScanning() async {
-    if (_isScanning) {
-      _stopScanning();
-    } else {
-      await _startScanning();
-    }
   }
 
   // Service and characteristic UUIDs (must match nRF52 firmware)
@@ -193,36 +186,32 @@ class _BleScannerPageState extends State<BleScannerPage> {
       }
 
       // Write apple_key: 28 bytes in 2 chunks (20 + 8)
-      List<int> appleKey = List.generate(28, (i) => i + 1);
+      List<int> appleKey = base64Decode('WPS9RJBtGkPLvMvFBhvKkofMabkdsdiPzLBSzg==');
       await appleChar.write(appleKey.sublist(0, 20), withoutResponse: true);
       await appleChar.write(appleKey.sublist(20, 28), withoutResponse: true);
 
-      // Write google_key: 20 bytes
-      List<int> googleKey = List.generate(20, (i) => i + 1);
+      // Write google_key: 20 bytes (hex decoded)
+      String googleHex = '34aaaffb11e8bf854630bd2ce56fa6b06603b20b';
+      List<int> googleKey = List.generate(
+        googleHex.length ~/ 2,
+        (i) => int.parse(googleHex.substring(i * 2, i * 2 + 2), radix: 16),
+      );
       await googleChar.write(googleKey, withoutResponse: true);
 
+      // Disconnect after writing
+      await _device!.disconnect();
+
       setState(() {
-        _isConnected = true;
-        _statusMessage = 'Connected & keys written!';
+        _isConnected = false;
+        _hybridTagFound = false;
+        _device = null;
+        _statusMessage = 'Keys written! Disconnected.';
       });
     } catch (e) {
       setState(() {
         _statusMessage = 'Error: $e';
       });
     }
-  }
-
-  Future<void> _disconnect() async {
-    if (_device == null) return;
-
-    try {
-      await _device!.disconnect();
-    } catch (_) {}
-
-    setState(() {
-      _isConnected = false;
-      _statusMessage = 'Disconnected';
-    });
   }
 
   @override
@@ -305,25 +294,14 @@ class _BleScannerPageState extends State<BleScannerPage> {
               ),
             ),
             const SizedBox(height: 32),
-            if (!_hybridTagFound)
-              ElevatedButton.icon(
-                onPressed: _toggleScanning,
-                icon: Icon(_isScanning ? Icons.stop : Icons.play_arrow),
-                label: Text(_isScanning ? 'Stop Scanning' : 'Start Scanning'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
+            ElevatedButton.icon(
+              onPressed: _isScanning ? _stopScanning : _startScanning,
+              icon: Icon(_isScanning ? Icons.stop : Icons.play_arrow),
+              label: Text(_isScanning ? 'Stop Scanning' : 'Start Scanning'),
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
               ),
-            if (_hybridTagFound)
-              ElevatedButton.icon(
-                onPressed: _isConnected ? _disconnect : _connect,
-                icon: Icon(_isConnected ? Icons.link_off : Icons.link),
-                label: Text(_isConnected ? 'Disconnect' : 'Connect'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: _isConnected ? Colors.red.shade100 : null,
-                ),
-              ),
+            ),
           ],
         ),
       ),
